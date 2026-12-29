@@ -102,7 +102,7 @@ Tested with Python 3.13, PySpark 4.3 and Java 21. Spark 4 raises on malformed ti
 - Small data (48 alerts, 47 eval cases): this shows design and correctness, not scale.
 - Reference labels were written by the test author, so "agreement" is agreement with that author.
 - One run on Fabric, on a small synthetic dataset: this shows the design runs there, not how it performs at scale. Not run on Databricks. No real Wazuh or Suricata lab alerts yet.
-- The threat model has two open items (cloud roles, manifest not yet in the Fabric notebooks) and the Fabric run predates the hardening changes. See `docs/threat_model.md`.
+- Threat model: one open item (the ATT&CK manifest check is not yet in the Fabric notebooks), and the Fabric run predates the silver and gold hardening changes. See `docs/threat_model.md`.
 
 ## License
 MIT
