@@ -32,22 +32,24 @@ against my first version and I fixed the code.
 | T3 | Send garbage: non-JSON, wrong types, extra fields, 500 KB of text, odd characters | Crash, silent drop, or a bad value treated as valid | Unparseable rows are quarantined with a reason; wrong types are rejected, not coerced; unknown fields are ignored | `test_t3_*` | Held on the first run |
 | T4 | Edit or add rows in the ATT&CK reference file | The agent retrieves poisoned technique text | `integrity.py` pins each technique to a SHA-256 in `data/reference/attack_techniques.manifest.json`. Edited or unknown rows go to `silver.rejected_techniques`; deleted ones are reported | `test_t4_*` | **Partial.** The manifest lives in the same repo, so someone who can change both can change both. The control is code review of the manifest. **Not yet in the Fabric notebooks** (local runner only) |
 | T5 | Send an alert dated far in the future | It sits on top of "latest" views and distorts incident windows | Alerts dated more than 1 day after ingestion are rejected as `future_timestamp` | `test_t5_*` | **Fixed.** Residual: backdated alerts are accepted, and a late alert can change an incident ID (already listed in the README) |
-| T6 | Take over an over-privileged cloud account | One stolen login controls the tenant, the data and the billing | See below | none (it is a setting, not code) | **Open. I made this one myself** |
+| T6 | Take over an over-privileged cloud account | One stolen login controls the tenant, the data and the billing | See below | none (it is a setting, not code) | **Closed 28 Dec 2026.** I made this one myself, then fixed it |
 | T7 | (Not an attacker) leave the capacity running | Hourly billing continues while idle | Pause after every session; budget alert; no pay-as-you-go upgrade | none | Followed so far |
 
-### T6 in detail: what I did and what to change
+### T6 in detail: what I did, and what I changed
 
 To get past the Fabric sign-up block I created a cloud-only user, `fabricuser`, with the **Global Administrator** role,
 and later gave it **Contributor on the whole subscription** so it could create the capacity. That was convenient and
 too broad. Global Administrator controls the whole directory, and it was only needed to get through sign-up.
 
-Fix, in order:
-1. Remove Global Administrator from `fabricuser` (Entra admin center, Users, fabricuser, Assigned roles).
-2. Scope Contributor to a single resource group that holds only the capacity, instead of the subscription.
-3. Turn on multifactor authentication for both accounts.
-4. Keep the budget alert, and keep overage protection off.
+Fixed on 28 Dec 2026, in this order (add the narrow role before removing the wide one):
+1. Added Contributor for `fabricuser` on the single resource group that holds the capacity.
+2. Removed the subscription-wide Contributor assignment.
+3. Removed Global Administrator from `fabricuser`.
+4. Checked that security defaults (which require multifactor authentication) are enabled for the directory.
+5. Checked that `fabricuser` can still open and pause the capacity.
 
-This row stays "Open" until those steps are done and checked.
+Kept: the budget alert, overage protection off, and pausing the capacity after every session.
+Not verified by a test or screenshot: this is a cloud setting, so it rests on my own check.
 
 ## What this pipeline does not do
 
