@@ -5,9 +5,11 @@
 A bronze / silver / gold (medallion) pipeline for security alerts and for the quality results of an AI
 alert-triage agent ([alert-triage-agent](https://github.com/OmK-security/alert-triage-agent)).
 
-> **Status: work in progress.** Tested locally with PySpark (54 tests, including attack tests). On **28 Dec 2026** the three notebooks in
-> `notebooks/` were also run end to end on **Microsoft Fabric** (details and screenshots below). The design is
-> platform-neutral (environment variables switch parquet to Delta and flat table names).
+> **Status: complete for its stated scope; open items are listed under Limits.** Tested locally with PySpark
+> (54 tests, including attack tests). On **28 Dec 2026** the three notebooks in `notebooks/` were run end to end on
+> **Microsoft Fabric** (details and screenshots below). The security hardening that followed was verified locally
+> and has **not** been re-run on Fabric. The design is platform-neutral (environment variables switch parquet to
+> Delta and flat table names).
 
 ## Verified on Fabric (28 Dec 2026)
 
