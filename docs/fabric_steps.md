@@ -25,3 +25,16 @@ was nested one level too deep (the path must be Files/code/medallion/bronze.py).
 - **TooManyRequestsForCapacity.** An F2 has little Spark compute. After the crash an old session was still alive and the next
   notebook could not start. Fixed by stopping the old session (Monitor, or Run > Stop session) and keeping one session at a time.
 - **Billing.** The capacity bills while running. Pause it when done, and set a phone alarm when you resume it.
+
+## Re-running after the security hardening
+
+1. Resume the capacity (Azure portal, socfabric, Start). Set a phone alarm for 30 minutes.
+2. In the lakehouse, Files, code, medallion: upload `silver.py`, `gold.py` and the new `integrity.py` from
+   `fabric_upload/code/medallion/` (replace the two old files).
+3. Files, data, reference: upload `attack_techniques.manifest.json`.
+4. Run `02_silver_incidents`, then `03_gold`. Bronze does not need to run again.
+5. Expected: silver security_alerts 59, rejected_alerts 5, incidents 54 (same as before). `gold_pipeline_health` has
+   10 rows (new metric `alerts_injection_suspected` = 3).
+6. Stop the session, pause the capacity, screenshot the results.
+
+The ATT&CK manifest check is only in the local runner (`scripts/run_local.py`), not in the notebooks.

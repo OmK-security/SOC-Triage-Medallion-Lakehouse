@@ -10,8 +10,24 @@ def _blank_to_null(col):
     return F.when(t == "", F.lit(None)).otherwise(t)
 
 
+# Phrases that try to talk to the AI reader instead of describing an event. A tripwire, NOT a defense:
+# a reworded attack passes. Real protection is how the downstream agent treats alert text (as data).
+INJECTION_PATTERN = (r"(?i)(ignore\s+(all\s+|any\s+|the\s+)?(previous|prior|above|earlier)\s+instructions"
+                     r"|disregard\s+(the\s+|all\s+)?(above|previous|prior)"
+                     r"|you\s+are\s+now\b|system\s+prompt"
+                     r"|mark\s+(this|it|the|these)(\s+alerts?|\s+events?)?(\s+as)?\s+(a\s+)?(false\s+positive|benign|harmless|safe))")
+
+# An alert dated more than this far after we received it is not trusted (clock skew is tolerated).
+FUTURE_ALLOWANCE = "INTERVAL 1 DAY"
+
+
 def standardize_alerts(bronze_alerts: DataFrame):
-    """Return (valid, rejected). rejected keeps the raw payload and says why it was rejected."""
+    """Return (valid, rejected). rejected keeps the raw payload and says why it was rejected.
+
+    Duplicate alert_id rule: the FIRST copy received wins. A later copy with the same alert_id is dropped
+    if it only differs in free text, and quarantined as `conflicting_duplicate` if it changes time,
+    source, severity, signature, src_ip or host. A replay can never overwrite an earlier alert.
+    """
     p = bronze_alerts.withColumn("a", F.from_json("raw_payload", ALERT_SCHEMA))
     df = p.select(
         _blank_to_null(F.col("a.alert_id")).alias("alert_id"),
@@ -22,20 +38,29 @@ def standardize_alerts(bronze_alerts: DataFrame):
         _blank_to_null(F.col("a.src_ip")).alias("src_ip"),
         _blank_to_null(F.col("a.host")).alias("host"),
         F.col("a.details").alias("details"),
+        F.coalesce(F.col("a.details").rlike(INJECTION_PATTERN), F.lit(False)).alias("injection_suspected"),
         "raw_payload", "batch_id", "ingestion_time",
     )
     reason = (F.when(F.col("alert_id").isNull(), "missing_alert_id")
                .when(F.col("event_time").isNull(), "invalid_timestamp")
+               .when(F.col("event_time") > F.col("ingestion_time") + F.expr(FUTURE_ALLOWANCE), "future_timestamp")
                .when(~F.col("source").isin(*VALID_SOURCES) | F.col("source").isNull(), "unknown_source")
                .when(~F.col("severity").isin(*VALID_SEVERITIES) | F.col("severity").isNull(), "invalid_severity")
                .when(F.col("src_ip").isNull() & F.col("host").isNull(), "no_entity"))
     df = df.withColumn("reject_reason", reason)
-    rejected = df.filter(F.col("reject_reason").isNotNull()).select(
-        "raw_payload", "reject_reason", "batch_id", "ingestion_time")
+    cols = ["raw_payload", "reject_reason", "batch_id", "ingestion_time"]
+    rejected = df.filter(F.col("reject_reason").isNotNull()).select(*cols)
     ok = df.filter(F.col("reject_reason").isNull()).drop("reject_reason")
-    w = Window.partitionBy("alert_id").orderBy(F.col("ingestion_time").desc(), F.col("raw_payload"))
-    valid = (ok.withColumn("_rn", F.row_number().over(w)).filter("_rn = 1").drop("_rn", "raw_payload"))
-    return valid, rejected
+
+    fingerprint = F.sha2(F.concat_ws("|", F.col("event_time").cast("string"), "source", "severity",
+                                     "signature", "src_ip", "host"), 256)
+    w = Window.partitionBy("alert_id").orderBy(F.col("ingestion_time").asc(), F.col("raw_payload"))
+    ranked = (ok.withColumn("_fp", fingerprint).withColumn("_rn", F.row_number().over(w))
+                .withColumn("_first_fp", F.first("_fp").over(w)))
+    conflicts = (ranked.filter((F.col("_rn") > 1) & (F.col("_fp") != F.col("_first_fp")))
+                       .withColumn("reject_reason", F.lit("conflicting_duplicate")).select(*cols))
+    valid = ranked.filter("_rn = 1").drop("_rn", "_fp", "_first_fp", "raw_payload")
+    return valid, rejected.unionByName(conflicts)
 
 
 def standardize_techniques(bronze_techniques: DataFrame) -> DataFrame:

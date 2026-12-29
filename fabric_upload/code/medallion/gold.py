@@ -20,6 +20,8 @@ def pipeline_health(bronze_rows: int, valid: DataFrame, rejected: DataFrame):
     spark = valid.sparkSession
     rows = [("rows_received", bronze_rows), ("rows_valid", valid.count()), ("rows_rejected", rejected.count()),
             ("duplicates_removed", bronze_rows - valid.count() - rejected.count())]
+    if "injection_suspected" in valid.columns:
+        rows.append(("alerts_injection_suspected", valid.filter("injection_suspected").count()))
     for r in rejected.groupBy("reject_reason").count().collect():
         rows.append((f"rejected_{r['reject_reason']}", r["count"]))
     return spark.createDataFrame(rows, "metric STRING, value LONG")

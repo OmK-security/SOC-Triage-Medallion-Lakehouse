@@ -5,7 +5,7 @@
 A bronze / silver / gold (medallion) pipeline for security alerts and for the quality results of an AI
 alert-triage agent ([alert-triage-agent](https://github.com/OmK-security/alert-triage-agent)).
 
-> **Status: work in progress.** Tested locally with PySpark (30 tests). On **28 Dec 2026** the three notebooks in
+> **Status: work in progress.** Tested locally with PySpark (54 tests, including attack tests). On **28 Dec 2026** the three notebooks in
 > `notebooks/` were also run end to end on **Microsoft Fabric** (details and screenshots below). The design is
 > platform-neutral (environment variables switch parquet to Delta and flat table names).
 
@@ -19,6 +19,8 @@ What ran, exactly:
 - **Results matched the local run exactly:** 65 raw alerts; 59 valid, 5 rejected (one per reject reason), 54 incidents;
   47 reference labels, 530 eval case-runs; gold tables of 54 / 9 / 14 / 8 / 47 rows.
 - **Idempotent load:** re-running the bronze load wrote **0** rows and the raw alert count stayed 65.
+- **Silver and gold were hardened after this run** (see Security below). The local pipeline gives the same table sizes;
+  I have not re-run those two notebooks on Fabric since.
 - **Spark runtime version was not recorded**, so I can't say which one it was. The silver `try_to_timestamp` code ran without change.
 
 Screenshots: [first bronze run](docs/screenshots/01_bronze_first_run.png) |
@@ -49,6 +51,14 @@ Things that went wrong, and what they taught me (details in `docs/fabric_steps.m
    `ai_assessed_true_positive`. The only reference answer is `reference_verdict`, a label the test author wrote
    for each eval case. **There are no real analyst decisions in this data, so no column pretends to be one.**
 
+## Security: threat model and attack tests
+
+[`docs/threat_model.md`](docs/threat_model.md) lists seven threats with a test for each (`tests/test_threats.py`).
+One attack test found a real flaw in my first version: **a re-sent `alert_id` with lower severity silently replaced the
+original alert** ("latest copy wins"). Now the first copy wins and a conflicting copy is quarantined where it can be
+seen. Other controls: injection-phrase tripwire (honestly labelled as weak), future-dated alert rejection, and a
+hash manifest that pins the ATT&CK reference table.
+
 ## What the AI-quality tables show (from 530 saved eval case-runs)
 
 Every saved run used one model (Gemini 2.5 Flash, per the agent repo), so this compares **prompt and
@@ -72,7 +82,7 @@ Notes on reading the tables:
 | `data/eval/eval_alerts.json` | 48 alerts from the agent's 47 eval cases (labels kept out) |
 | `data/eval/eval_labels.json` | reference labels and split (main / holdout / redteam) |
 | `data/eval/eval_runs.jsonl` | 530 flattened, re-scored eval case-runs |
-| `data/reference/attack_techniques_sample.jsonl` | 41 referenced + 10 extra MITRE ATT&CK techniques |
+| `data/reference/attack_techniques_sample.jsonl` | 41 MITRE ATT&CK techniques (pinned by `attack_techniques.manifest.json`) |
 | `data/dirty/alerts_dirty.json` | 14 hand-written records with deliberate defects (bad time, unknown source, duplicates, prompt-injection text) |
 
 Everything is synthetic or lab data. Rebuild it with `python scripts/build_data.py <path to alert-triage-agent>`.
@@ -81,7 +91,7 @@ Everything is synthetic or lab data. Rebuild it with `python scripts/build_data.
 
 ```
 pip install pyspark pytest
-python -m pytest                      # 30 tests
+python -m pytest                      # 54 tests
 python scripts/run_local.py --export  # builds all tables, writes gold_export/*.csv for Power BI
 ```
 Tested with Python 3.13, PySpark 4.3 and Java 21. Spark 4 raises on malformed timestamps unless you use
@@ -92,7 +102,7 @@ Tested with Python 3.13, PySpark 4.3 and Java 21. Spark 4 raises on malformed ti
 - Small data (48 alerts, 47 eval cases): this shows design and correctness, not scale.
 - Reference labels were written by the test author, so "agreement" is agreement with that author.
 - One run on Fabric, on a small synthetic dataset: this shows the design runs there, not how it performs at scale. Not run on Databricks. No real Wazuh or Suricata lab alerts yet.
-- Pipeline threat model and attack tests: not written yet.
+- The threat model has two open items (cloud roles, manifest not yet in the Fabric notebooks) and the Fabric run predates the hardening changes. See `docs/threat_model.md`.
 
 ## License
 MIT

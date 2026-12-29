@@ -8,7 +8,8 @@ from pyspark.sql import SparkSession
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
-from medallion import bronze, gold, incidents, silver  # noqa: E402
+import json  # noqa: E402
+from medallion import bronze, gold, incidents, integrity, silver  # noqa: E402
 from medallion.config import TABLE_FORMAT as FMT, TABLE_SEP as TABLE_SEP_VALUE, tname  # noqa: E402
 
 wh = ROOT / "warehouse"
@@ -30,7 +31,12 @@ raw = spark.table(tname("bronze", "raw_alerts"))
 valid, rejected = silver.standardize_alerts(raw)
 valid.write.format(FMT).saveAsTable(tname("silver", "security_alerts"))
 rejected.write.format(FMT).saveAsTable(tname("silver", "rejected_alerts"))
-silver.standardize_techniques(spark.table(tname("bronze", "raw_techniques"))).write.format(FMT).saveAsTable(tname("silver", "attack_techniques"))
+techniques = silver.standardize_techniques(spark.table(tname("bronze", "raw_techniques")))
+manifest_file = D / "reference/attack_techniques.manifest.json"
+if manifest_file.exists():  # pin the reference table: anything edited or unknown is quarantined
+    techniques, tampered = integrity.split_by_manifest(techniques, json.load(open(manifest_file)))
+    tampered.write.format(FMT).saveAsTable(tname("silver", "rejected_techniques"))
+techniques.write.format(FMT).saveAsTable(tname("silver", "attack_techniques"))
 labels = silver.standardize_labels(spark.table(tname("bronze", "raw_labels")))
 labels.write.format(FMT).saveAsTable(tname("silver", "reference_labels"))
 runs, bad_runs = silver.standardize_eval_runs(spark.table(tname("bronze", "raw_eval_runs")))
